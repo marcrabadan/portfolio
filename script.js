@@ -92,3 +92,14 @@ animatedEls.forEach((el, i) => {
   el.style.transitionDelay = `${(i % 4) * 60}ms`;
   observer.observe(el);
 });
+
+// Highlight expanded pillars; native details remain usable without JavaScript.
+const pillarDetails = document.querySelectorAll('[data-pillar]');
+function syncPillars() {
+  pillarDetails.forEach(detail => {
+    const node = document.querySelector('[data-pillar-node="' + detail.dataset.pillar + '"]');
+    if (node) node.classList.toggle('is-active', detail.open);
+  });
+}
+pillarDetails.forEach(detail => detail.addEventListener('toggle', syncPillars));
+syncPillars();

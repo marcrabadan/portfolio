@@ -1086,3 +1086,6 @@ footer {
     display: none;
   }
 }
+
+/* Engineering identity */
+.mindset-layout{display:grid;grid-template-columns: minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:center}.mindset-diagram{width:100%;max-width:460px;margin:auto;display:block}.mindset-ring{fill:none;stroke:var(--border);stroke-width:1.5}.mindset-shape{fill:var(--accent-light);stroke:var(--accent);stroke-width:2}.mindset-node{fill:var(--accent);transition:r .2s}.mindset-node.is-active{r:9;stroke:var(--text);stroke-width:2}.mindset-number,.mindset-center{fill:var(--text);font:600 13px var(--font)}.mindset-controls details{border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;margin-bottom:8px;background:var(--bg)}.mindset-controls summary{cursor:pointer;font-weight:600}.mindset-controls details[open] summary{color:var(--accent)}.mindset-controls p{margin-top:8px;color:var(--text-muted)}.mindset-controls summary:focus-visible{outline:2px solid var(--accent);outline-offset:4px}#research .project-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:24px} @media(max-width:700px){.mindset-layout{grid-template-columns:1fr;gap:12px}} @media(prefers-reduced-motion:reduce){.mindset-node{transition:none}}
