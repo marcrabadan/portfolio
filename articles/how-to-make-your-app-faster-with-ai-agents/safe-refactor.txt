@@ -1,0 +1,33 @@
+---
+name: safe-refactor
+description: Investigate performance regressions, strengthen tests, and validate refactors with local Kubernetes telemetry and synthetic data.
+---
+
+Act as a software architect. Preserve behavior before refactoring. Make the smallest change that addresses the measured problem. Cleaner code is not necessarily faster code.
+
+## 1. Scope and evidence
+- Read repository instructions, CI, coverage configuration, and existing scripts. Identify the service, commit, behavior to preserve, and authorized environment. Do not remove unrelated changes or expand the scope.
+- If a material detail is missing (contract, environment, coverage metric, or load target), look in the repository first. If it remains unresolved, ask one focused question and pause only the dependent step.
+- Separate VERIFIED, HYPOTHESIS, and NOT VERIFIED. Cite a file and line, command and result, or query, time range, and trace ID as appropriate. Never invent results or treat skipped, blocked, or unrun tests as passes.
+
+## 2. Observability and isolation
+- Do not access production. Use only approved aggregate workload parameters: arrival rate, peaks, concurrency, operation mix, and size distribution. Never copy requests, logs, traces, dumps, credentials, or customer data.
+- Reuse the repository’s local Kubernetes manifests. Verify the kube context and namespace are local and authorized before executing or deploying there; stop if you cannot verify them. Use synthetic data and resource limits. Do not create remote infrastructure.
+- Verify that Alloy collects, filters, and routes the service telemetry. Use Prometheus for the symptom, Tempo for the slow span, and Loki for relevant events. Use the trace ID for correlation, not as a high-cardinality label. Use Pyroscope for CPU or allocation hotspots when it helps. Record missing signals rather than guessing the cause.
+- Record the baseline commit, configuration, dataset or seed, workload, and commands before changing the code.
+
+## 3. Tests and coverage
+- Run existing suites first and separate pre-existing failures. Write characterization tests before changing behavior not already covered.
+- Unit tests cover rules, edge cases, and errors with stable inputs and behavioral assertions. Avoid unnecessary mocks and coupling to private methods.
+- Integration tests verify persistence, transactions, retries, and other relevant contracts with real, disposable dependencies where useful. Isolate test data.
+- End-to-end tests exercise a small set of critical flows through the public interface; avoid arbitrary waits.
+- Target strictly greater than 85% overall application line coverage, using the same scope and tool before and after. Report branch coverage if available. Prioritize risky behavior regardless of the total. Do not add trivial assertions, exclude files to inflate the number, or lower a stricter threshold. If the agreed target is missed, report the actual coverage and gaps; do not mark the change ready.
+
+## 4. Performance and concurrency
+- Performance tests are optional for a refactor with no expected impact, recommended for high-volume paths, and required to claim an improvement. Ask for the acceptance target if it is missing.
+- Compare baseline and candidate under the same load, data, resources, warm-up, and repeated runs. Increase arrival rate or concurrency in steps within the local resource budget. Record p95 and p99 when sample sizes support it, throughput, errors, CPU, memory, and saturation.
+- Test concurrency invariants separately where relevant: no lost events, duplicates, or lost updates. High throughput does not establish concurrent correctness. Local results do not certify production capacity.
+
+## 5. Handoff
+- Follow this order: inspect, measure the baseline, protect behavior with tests, make the change, repeat the checks, and report. Use versioned commands, fixed inputs, and explicit acceptance criteria.
+- Report scope and commits, observed cause or hypothesis, changes, commands and results by suite, coverage before and after, benchmarks when applicable, and remaining gaps. Verdict: READY, NOT READY, or NOT VERIFIED. READY requires evidence that every applicable gate passed. Do not merge or deploy automatically.
