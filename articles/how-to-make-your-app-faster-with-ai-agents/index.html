@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How to make your app faster with AI agents | Marc Rabadán Fuertes</title>
+  <meta name="description" content="A practical workflow for reproducing production load in local Kubernetes, investigating with AI agents, and proving a refactor with tests.">
+  <link rel="canonical" href="https://marcrabadan.github.io/portfolio/articles/how-to-make-your-app-faster-with-ai-agents/">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="How to make your app faster with AI agents">
+  <meta property="og:description" content="A practical workflow for reproducing production load in local Kubernetes, investigating with AI agents, and proving a refactor with tests.">
+  <meta property="og:url" content="https://marcrabadan.github.io/portfolio/articles/how-to-make-your-app-faster-with-ai-agents/">
+  <link rel="stylesheet" href="../../styles.css">
+  <style>
+    .note { max-width: 760px; margin-inline: auto; padding: 2rem clamp(1rem, 4vw, 2rem) 4rem; overflow-wrap: anywhere; }
+    .note nav { margin-bottom: 2.5rem; }
+    .note header { margin-bottom: 2rem; }
+    .note h1 { font-size: clamp(2rem, 6vw, 3.25rem); line-height: 1.1; letter-spacing: -.035em; margin: .55rem 0 .85rem; }
+    .note h2 { font-size: clamp(1.35rem, 4vw, 1.75rem); line-height: 1.25; margin: 2.25rem 0 .8rem; }
+    .note p, .note ul, .note ol { margin: 0 0 1rem; }
+    .note ul, .note ol { padding-left: 1.45rem; }
+    .note li + li { margin-top: .5rem; }
+    .note .byline { color: var(--text-muted); }
+    .note .lead { font-size: 1.1rem; }
+    .note a { color: var(--accent-hover); text-underline-offset: .15em; }
+    .note a:focus-visible, .note summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .note details { background:var(--bg-alt); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; }
+    .note summary { cursor: pointer; font-weight: 700; }
+    .note pre { margin-top: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; }
+    .note code { font-family: var(--mono); }
+  </style>
+</head>
+<body>
+  <main class="note">
+    <nav aria-label="Portfolio"><a href="../../#writing">&larr; Back to Writing</a></nav>
+    <article>
+      <header>
+        <p class="byline">Engineering note · Marc Rabadán Fuertes</p>
+        <h1>How to make your app faster with AI agents</h1>
+        <p class="lead">If a reporting API suddenly gets slow, I don’t want an AI agent guessing from the code or digging through production logs. I want to give it a run it can reproduce and a way to prove its fix.</p>
+      </header>
+      <p>Production tells me what the workload looks like. Local Kubernetes gives me a place to investigate with synthetic data. CI tells me whether the change preserves behavior and meets the agreed performance targets. Codex or Claude works in the experiment, not in production.</p>
+
+      <h2>Reproduce the workload, not the data</h2>
+      <p>Daily traffic volume doesn’t explain a latency spike. I need the arrival rate, concurrency, peak duration, mix of operations, and distribution of payload sizes. For a reporting API, I also want to know roughly how many rows a report processes and how often large reports run together.</p>
+      <p>Authorized engineers investigate production and share only the reviewed aggregate parameters needed to recreate the workload. No request bodies, database dumps, production logs, traces, customer data, or credentials go into the local environment or the agent’s context. The agent doesn’t get deployment access.</p>
+
+      <h2>Share the instrumentation, not the backends</h2>
+      <p>I instrument the application the same way in both environments, while keeping their telemetry destinations separate. <a href="https://grafana.com/docs/alloy/latest/introduction/">Grafana Alloy</a> collects, filters, and routes the signals. <a href="https://grafana.com/docs/grafana/latest/introduction/">Grafana</a> gives me one place to explore them. Each signal answers a different question:</p>
+      <ul>
+        <li><strong>Prometheus:</strong> Which endpoint slowed down, at what load, and with what error rate? Use it to compare the baseline and candidate.</li>
+        <li><strong>Tempo:</strong> Where did the request spend its time: in application code, PostgreSQL, or another dependency?</li>
+        <li><strong>Loki:</strong> What happened around the slow request? Look at retries, timeouts, and application events. Correlate by trace ID without making it a high-cardinality label.</li>
+      </ul>
+      <p>Prometheus is enough to start measuring locally. Add <a href="https://grafana.com/docs/pyroscope/latest/introduction/">Pyroscope</a> when you need to see which functions consume CPU or allocate memory. A CPU profile alone won’t explain where the time went if the service was waiting on the network or database.</p>
+
+      <h2>Give the agent one reproducible run</h2>
+      <p>Consider a reporting API whose p95 latency rises when several large reports overlap. I’d generate synthetic data with a representative distribution of rows and run the scenario against the baseline. In this example, Prometheus shows the slowdown, Tempo shows a database query per row, and Loki helps rule in or rule out retries. With the commit, the run window, and the local evidence, the agent can trace the repeated access back to the code and propose a batched query.</p>
+      <p>I’d run the candidate with the same dataset, traffic pattern, resources, and warm-up. The trace checks that the repeated queries are gone; the benchmark checks whether that matters for latency and throughput. I’d also check CPU and memory. Fewer database trips aren’t worth it if the change moves the bottleneck to memory. If I need to compare query plans, I use <a href="https://www.postgresql.org/docs/current/sql-explain.html"><code>EXPLAIN ANALYZE</code></a> on the local database because it executes the statement.</p>
+
+      <h2>Make tests the acceptance gate</h2>
+      <p>Each test layer protects a different contract. Before changing an untested path, I write a characterization test for the behavior I need to keep.</p>
+      <ol>
+        <li><strong>Unit tests:</strong> Check grouping rules, ordering, and the treatment of empty values.</li>
+        <li><strong>Integration tests:</strong> Use a real, disposable PostgreSQL instance to confirm the batch returns the same rows and that query count no longer increases per row.</li>
+        <li><strong>End-to-end tests:</strong> Verify that an authorized user can generate and read the same report through the public API.</li>
+        <li><strong>Performance tests:</strong> Compare repeated baseline and candidate runs. Check tail latency, errors, throughput, and resource use. A refactor must stay within the agreed regression limits; an optimization must also show a measurable improvement. <a href="https://grafana.com/docs/k6/latest/using-k6/thresholds/">k6 thresholds</a> can enforce suitable limits in CI.</li>
+      </ol>
+      <p>I put the workload profile, commits, evidence, and test results in the pull request. I track time to diagnose separately from the service improvement. An agent finding a bottleneck faster doesn’t mean the service runs faster.</p>
+      <p>A local test tells me which version performed better under controlled conditions. It doesn’t certify production capacity. I verify the result under real traffic with a gradual rollout and clear rollback criteria. That lets agents speed up the engineering work without giving them access to sensitive data or the authority to deploy.</p>
+
+      <h2 id="safe-refactor">Safe Refactor: a copyable skill</h2>
+      <p>Paste this into Codex or Claude from your repository root, or save it as <code>SKILL.md</code> in a folder named <code>safe-refactor</code>. The model is not deterministic. The procedure can be repeated, and the acceptance gates belong in tests and CI.</p>
+      <p><a href="safe-refactor.txt" download="SKILL.md">Download SKILL.md</a></p>
+      <details>
+        <summary>Show the full skill</summary>
+        <pre><code>---
+name: safe-refactor
+description: Investigate performance regressions, strengthen tests, and validate refactors with local Kubernetes telemetry and synthetic data.
+---
+
+Act as a software architect. Preserve behavior before refactoring. Make the smallest change that addresses the measured problem. Cleaner code is not necessarily faster code.
+
+## 1. Scope and evidence
+- Read repository instructions, CI, coverage configuration, and existing scripts. Identify the service, commit, behavior to preserve, and authorized environment. Do not remove unrelated changes or expand the scope.
+- If a material detail is missing (contract, environment, coverage metric, or load target), look in the repository first. If it remains unresolved, ask one focused question and pause only the dependent step.
+- Separate VERIFIED, HYPOTHESIS, and NOT VERIFIED. Cite a file and line, command and result, or query, time range, and trace ID as appropriate. Never invent results or treat skipped, blocked, or unrun tests as passes.
+
+## 2. Observability and isolation
+- Do not access production. Use only approved aggregate workload parameters: arrival rate, peaks, concurrency, operation mix, and size distribution. Never copy requests, logs, traces, dumps, credentials, or customer data.
+- Reuse the repository’s local Kubernetes manifests. Verify the kube context and namespace are local and authorized before executing or deploying there; stop if you cannot verify them. Use synthetic data and resource limits. Do not create remote infrastructure.
+- Verify that Alloy collects, filters, and routes the service telemetry. Use Prometheus for the symptom, Tempo for the slow span, and Loki for relevant events. Use the trace ID for correlation, not as a high-cardinality label. Use Pyroscope for CPU or allocation hotspots when it helps. Record missing signals rather than guessing the cause.
+- Record the baseline commit, configuration, dataset or seed, workload, and commands before changing the code.
+
+## 3. Tests and coverage
+- Run existing suites first and separate pre-existing failures. Write characterization tests before changing behavior not already covered.
+- Unit tests cover rules, edge cases, and errors with stable inputs and behavioral assertions. Avoid unnecessary mocks and coupling to private methods.
+- Integration tests verify persistence, transactions, retries, and other relevant contracts with real, disposable dependencies where useful. Isolate test data.
+- End-to-end tests exercise a small set of critical flows through the public interface; avoid arbitrary waits.
+- Target strictly greater than 85% overall application line coverage, using the same scope and tool before and after. Report branch coverage if available. Prioritize risky behavior regardless of the total. Do not add trivial assertions, exclude files to inflate the number, or lower a stricter threshold. If the agreed target is missed, report the actual coverage and gaps; do not mark the change ready.
+
+## 4. Performance and concurrency
+- Performance tests are optional for a refactor with no expected impact, recommended for high-volume paths, and required to claim an improvement. Ask for the acceptance target if it is missing.
+- Compare baseline and candidate under the same load, data, resources, warm-up, and repeated runs. Increase arrival rate or concurrency in steps within the local resource budget. Record p95 and p99 when sample sizes support it, throughput, errors, CPU, memory, and saturation.
+- Test concurrency invariants separately where relevant: no lost events, duplicates, or lost updates. High throughput does not establish concurrent correctness. Local results do not certify production capacity.
+
+## 5. Handoff
+- Follow this order: inspect, measure the baseline, protect behavior with tests, make the change, repeat the checks, and report. Use versioned commands, fixed inputs, and explicit acceptance criteria.
+- Report scope and commits, observed cause or hypothesis, changes, commands and results by suite, coverage before and after, benchmarks when applicable, and remaining gaps. Verdict: READY, NOT READY, or NOT VERIFIED. READY requires evidence that every applicable gate passed. Do not merge or deploy automatically.</code></pre>
+      </details>
+    </article>
+  </main>
+</body>
+</html>
